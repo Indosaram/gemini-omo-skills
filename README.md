@@ -1,8 +1,6 @@
 # gemini-omo-skills
 
-A collection of custom Gemini skills porting the `mhc/omo` plan-execute-verify workflow (`ultrawork`, `ulw-plan`, `ulw-execute`) to **Gemini Task + Gemination**.
-
-Repository: https://github.com/Indosaram/gemini-omo-skills
+A collection of custom Gemini skills porting the [mhc](https://github.com/Indosaram/mhc)/omo plan-execute-verify workflow (`ultrawork`, `ulw-plan`, `ulw-execute`) to **Gemini Task + [Gemination](https://github.com/Indosaram/gemination)**.
 
 ## Included Skills
 
@@ -13,7 +11,7 @@ Repository: https://github.com/Indosaram/gemini-omo-skills
 ## Prerequisites
 
 - **Gemini** with custom user skills enabled
-- **Gemination** MCP integration for local file, git worktree, test, and QA execution
+- **[Gemination](https://github.com/Indosaram/gemination)** MCP connector for local file, git worktree, test, and QA execution
 - **Node.js** or **Bun** (for running `ulw-plan/scripts/scaffold-plan.js`)
 
 ## Installation
@@ -31,7 +29,7 @@ Paste the prompt below directly into Gemini to clone the repository and register
 
 ### Option 2: Manual Upload via `.zip`
 
-1. Download `ultrawork.zip`, `ulw-execute.zip`, and `ulw-plan.zip` from https://github.com/Indosaram/gemini-omo-skills.
+1. Download `ultrawork.zip`, `ulw-execute.zip`, and `ulw-plan.zip` from [Indosaram/gemini-omo-skills](https://github.com/Indosaram/gemini-omo-skills).
 2. Open the Gemini **Skills Manager UI** and upload each `.zip` file.
 
 ## Basic Workflow
