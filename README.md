@@ -16,6 +16,19 @@
 
 ## 설치 방법
 
+### 방법 1: Gemini 설치 프롬프트 (복사해서 그대로 붙여넣기)
+
+아래 프롬프트를 Gemini 채팅창에 붙여넣으면 저장소를 내려받아 스킬을 자동으로 등록합니다.
+
+```text
+@gemination Pro GitHub의 Indosaram/gemini-omo-skills 저장소를 로컬 작업 폴더(예: ~/Documents/gemini-omo-skills)에 클론한 뒤, 안에 있는 ultrawork, ulw-execute, ulw-plan 세 스킬을 내 계정의 사용자 스킬로 모두 등록해줘.
+- ultrawork와 ulw-execute는 SKILL.md 단일 파일 스킬로 저장하고
+- ulw-plan은 references/와 scripts/를 포함한 멀티파일 스킬(skill_dir)로 저장해줘.
+- 만약 현재 환경에서 멀티파일 skill_dir 저장이 지원되지 않으면, 내가 Skills 관리 UI에서 바로 업로드할 수 있도록 클론된 ulw-plan.zip 파일 경로를 알려줘.
+```
+
+### 방법 2: `.zip` 파일로 수동 등록
+
 1. 이 저장소에서 `ultrawork.zip`, `ulw-execute.zip`, `ulw-plan.zip` 파일을 내려받습니다.
 2. Gemini **Skills 관리 UI**에서 각 `.zip` 파일을 업로드해 등록합니다.
 
