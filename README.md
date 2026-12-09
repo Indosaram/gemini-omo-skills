@@ -1,6 +1,6 @@
 # gemini-omo-skills
 
-A collection of custom Gemini skills porting the [mhc](https://github.com/Indosaram/mhc)/omo plan-execute-verify workflow (`ultrawork`, `ulw-plan`, `ulw-execute`) to **Gemini Task + [Gemination](https://github.com/Indosaram/gemination)**.
+A collection of custom Gemini skills porting the [mhc](https://github.com/Indosaram/mhc)/omo plan-execute-verify workflow (`ultrawork`, `ulw-plan`, `ulw-execute`) to **Gemini Task + [Gemination](https://github.com/remorser58/gemination)**.
 
 ## Included Skills
 
@@ -11,7 +11,7 @@ A collection of custom Gemini skills porting the [mhc](https://github.com/Indosa
 ## Prerequisites
 
 - **Gemini** with custom user skills enabled
-- **[Gemination](https://github.com/Indosaram/gemination)** MCP connector for local file, git worktree, test, and QA execution
+- **[Gemination](https://github.com/remorser58/gemination)** MCP connector for local file, git worktree, test, and QA execution
 - **Node.js** or **Bun** (for running `ulw-plan/scripts/scaffold-plan.js`)
 
 ## Installation
