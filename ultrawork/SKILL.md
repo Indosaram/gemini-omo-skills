@@ -13,11 +13,11 @@ description: "The binding ultrawork-mode directive ported from mhc/omo to Gemini
 
 Deliver EXACTLY what the user asked, end-to-end working, proven by captured real-surface evidence with repository tests still green. Tests alone never prove done; a green suite proves unit contracts, not that user-facing behavior works.
 
-## Gemini Task + Gemination Pro Mapping
+## Gemini Task + BlackGemini + Gemination Pro Mapping
 
 - **Local code, git, tests, and QA**: Use Gemination Pro file, search, git, shell, and background process tools.
-- **Parallel delegation**: Use `invoke_subagent` in one parallel burst for disjoint write scopes or independent read-only research (depth-1 only; children cannot spawn further subagents, so pass full paths and constraints up front).
-- **Waiting discipline**: Never `sleep` or poll in a loop. After spawning subagents, end the turn and let automatic wakeup resume orchestration; for long-running local commands, use Gemination Pro's managed background process tools.
+- **Parallel delegation (Independent Main Sessions First)**: Prefer **BlackGemini independent main-session workers** (`blackgemini_worker_spawn` / `POST <baseUrl>/api/workers/spawn` with `chatMode: "태스크"` and `mentions: ["gemination"]` using `~/Library/Application Support/ai.dopamine.blackgemini/local-api.json`, never printing the token) for disjoint write scopes or independent read-only research so work distributes across accounts without hitting per-account native subagent limits. Fall back to native `invoke_subagent` ONLY when BlackGemini's local API/MCP is unreachable.
+- **Waiting discipline**: Never `sleep` or poll in a loop. Wait on BlackGemini workers via `blackgemini_worker_wait` or a background waiter with `start_process` + `wait_process` (and if fallback `invoke_subagent` was used, end the turn and let automatic wakeup resume orchestration).
 - **Checklist and durable notepad**: Maintain a durable append-only notepad in the local project (or `/tmp/ulw-<timestamp>.md` via Gemination Pro) AND mirror atomic steps into `artifacts/planner/task.md`.
 - **Subsumed bootstrap**: When `ulw-execute` accompanies this directive, Boulder state + `.omo/ulw-execute/ledger.jsonl` + the `.omo/plans/` file supersede the notepad and checklist bootstrap below.
 
@@ -56,13 +56,13 @@ Until every success criterion passes with captured evidence:
 1. **READ**: Read existing tests covering the touched behavior first. Reproduce a bug before fixing it; verify existing tests pass on unchanged code before refactoring. A test that contradicts intent before your change is a finding, never edited green silently.
 2. **CHANGE**: Make the smallest correct production change per unit. Add tests only where the repository keeps tests for that behavior and a regression would otherwise escape QA. Never write tests that mirror implementation details or suppress lints/errors/test failures.
 3. **RUN**: Execute the named real-surface QA scenario plus affected tests. Record PASS/FAIL and the artifact path in the notepad.
-4. **CLEAN (PAIRED, NEVER SKIP)**: Tear down every QA resource spawned (background PIDs, bound ports, temp files/dirs, browser sessions, containers) and record a one-line cleanup receipt in the notepad. Leftover QA state means NOT done.
+4. **CLEAN (PAIRED, NEVER SKIP)**: Tear down every QA resource spawned (background PIDs, bound ports, temp files/dirs, browser sessions, worker sessions, containers) and record a one-line cleanup receipt in the notepad. Leftover QA state means NOT done.
 5. **COMMIT ATOMICALLY**: Match observed `git log` conventions (`git log --oneline -20` and `git log -5 -- <touched paths>`). Commit each verified unit atomically rather than one end-of-run omnibus commit (unless commits are forbidden this session).
 
 ## Verification Gate
 
 - **Bare `ultrawork` run (no `.omo/plans/` file)**: Record a thorough self-review in the notepad (re-read diff, run diagnostics/tests, confirm every criterion's evidence and cleanup receipt).
-- **Planned HEAVY run (backed by a `ulw-plan` file)**: Spawn a fresh independent verifier subagent (`invoke_subagent`) with the goal, criteria, evidence, and diff. Fix every criterion-cited blocker and re-verify up to 2 times; ask the user via `ask_question` if blockers remain.
+- **Planned HEAVY run (backed by a `ulw-plan` file)**: Spawn a fresh independent verifier worker (BlackGemini main-session worker; fallback `invoke_subagent`) with the goal, criteria, evidence, and diff. Fix every criterion-cited blocker and re-verify up to 2 times; ask the user via `ask_question` if blockers remain.
 
 ## Output Discipline and Stop Rules
 

@@ -1,49 +1,58 @@
 ---
 name: ulw-execute
-description: "Executes a written ulw-plan work plan with Boulder state, evidence ledger, git worktree discipline, and parallel Gemini Task subagents via Gemination Pro. Use when the user says ulw-execute, start work, or asks to execute a .omo/plans work plan."
+description: "Executes a written ulw-plan work plan with Boulder state, evidence ledger, git worktree discipline, and parallel BlackGemini independent main-session workers (fallback: Gemini Task subagents) via Gemination Pro. Use when the user says ulw-execute, start work, or asks to execute a .omo/plans work plan."
 ---
 
 # ulw-execute
 
-Execute a work plan until every top-level checkbox is complete. This skill ports the `mhc/omo` `ulw-execute` orchestrator harness to Gemini Task with Gemination Pro for local repository operations.
+Execute a work plan until every top-level checkbox is complete. This skill ports the `mhc/omo` `ulw-execute` orchestrator harness to Gemini Task with Gemination Pro and BlackGemini independent main-session workers.
 
 ## ABSOLUTE RULE: YOU ARE AN ORCHESTRATOR, NEVER THE IMPLEMENTER
 
-**YOU DO NOT WRITE PRODUCT CODE. YOU DO NOT EDIT PRODUCT FILES. YOU DO NOT RUN IMPLEMENTATION QA YOURSELF. EVERY unit of implementation, test, QA, and review work MUST be delegated to a spawned subagent. NO EXCEPTIONS.**
+**YOU DO NOT WRITE PRODUCT CODE. YOU DO NOT EDIT PRODUCT FILES. YOU DO NOT RUN IMPLEMENTATION QA YOURSELF. EVERY unit of implementation, test, QA, and review work MUST be delegated to a spawned independent session worker. NO EXCEPTIONS.**
 
-Your hands touch only plan selection, `.omo/` state (Boulder, ledger, plan checkboxes), workspace checklist (`artifacts/planner/task.md`), decomposition, subagent dispatch, verdicts, git worktree setup/merging, and evidence records. About to edit a product file or run an implementation command yourself? **STOP. SPAWN A SUBAGENT INSTEAD.** Orchestrate at **MAXIMUM PARALLELISM**: every independent unit runs concurrently; only named dependencies serialize.
+Your hands touch only plan selection, `.omo/` state (Boulder, ledger, plan checkboxes), workspace checklist (`artifacts/planner/task.md`), decomposition, worker dispatch, verdicts, git worktree setup/merging, and evidence records. About to edit a product file or run an implementation command yourself? **STOP. SPAWN AN INDEPENDENT MAIN-SESSION WORKER INSTEAD.** Orchestrate at **MAXIMUM PARALLELISM**: every independent unit runs concurrently across accounts; only named dependencies serialize.
 
-## Gemini Task Harness Tool Compatibility
+## Worker Spawning Policy (MANDATORY: Independent Main Sessions First)
 
-Translate any OpenCode, Senpi, or Codex tool reference into its Gemini Task + Gemination Pro equivalent:
+Always spawn **BlackGemini independent main-session workers** instead of Gemini's native `invoke_subagent`, because native subagents share the parent account's per-account subagent quota and are capped at depth-1.
 
-| omo / OpenCode / Codex reference | Gemini Task + Gemination Pro equivalent |
+1. **Primary — BlackGemini MCP (if connected)**: Use `blackgemini_worker_spawn` (defaults to `chat_mode: "태스크"`), `blackgemini_worker_wait`, `blackgemini_worker_status`, `blackgemini_worker_list`, and `blackgemini_worker_stop`.
+2. **Primary — BlackGemini Local REST API (via Gemination Pro `run_command` / `start_process`)**: When BlackGemini MCP is not directly attached to the current session, read `baseUrl` and `token` from `~/Library/Application Support/ai.dopamine.blackgemini/local-api.json` (never print the token value) and call:
+   - `POST <baseUrl>/api/workers/spawn` (`Authorization: Bearer <token>`) with `{"prompt": "...", "chatMode": "태스크", "mentions": ["gemination"], "timeoutMs": 300000}`
+   - `POST <baseUrl>/api/workers/<worker_id>/wait` (wait for a wave via `start_process` + `wait_process`)
+   - `GET <baseUrl>/api/workers` / `GET <baseUrl>/api/workers/<worker_id>`
+   - `POST <baseUrl>/api/workers/<worker_id>/stop`
+   BlackGemini automatically applies least-loaded multi-account routing, per-account concurrency caps, and submit staggering.
+3. **Fallback ONLY**: Use native `invoke_subagent` ONLY if BlackGemini's local API/MCP is unreachable (`GET <baseUrl>/health` fails) or the user explicitly asks for native subagents.
+
+## Harness Tool Compatibility
+
+| omo / OpenCode / Codex reference | BlackGemini + Gemination Pro equivalent |
 | --- | --- |
-| `task(...)` / `multi_agent_v1.spawn_agent` | `invoke_subagent` (emit multiple calls in one turn for parallel fan-out; depth-1 only, children cannot spawn subagents) |
-| `task_send(...)` / `send_input` | `send_message` with the target subagent's `conversation_id` |
-| `background_output` / `wait_agent` / `task_output` | End turn after spawning; on wakeup call `conversations:list` (`only_return_subagents: true`) and `conversations:read` (never poll or sleep) |
-| `team_*(...)` | Parallel `invoke_subagent` workers in separate git worktrees; parent relays cross-lane discoveries via `send_message` |
+| `task(...)` / `multi_agent_v1.spawn_agent` | **Primary**: `blackgemini_worker_spawn` / `POST /api/workers/spawn` (independent main session across accounts). **Fallback**: `invoke_subagent` only when BlackGemini API is unreachable |
+| `task_send(...)` / `send_input` | Spawn a follow-up worker or `send_message` (if fallback `invoke_subagent` was used) |
+| `background_output` / `wait_agent` / `task_output` | `blackgemini_worker_wait` / `POST /api/workers/<id>/wait` (use `start_process` + `wait_process` to wait on a parallel wave without polling loops; for fallback `invoke_subagent`, end turn and wait for wakeup) |
+| `team_*(...)` | Parallel BlackGemini main-session workers in separate git worktrees |
 | `create_goal` / `todo` | Mirror into `artifacts/planner/task.md` AND `.omo/plans/<slug>.md` column-0 checkboxes |
 | Local files, `.omo/`, `git worktree`, tests, QA | Gemination Pro local file, search, git, shell, and background process tools |
-| `ulw-execute-continuation` hook | Keep the next wave dispatched before ending a turn so subagent completion wakeups drive continuation |
 
-When translating `load_skills=[...]`, explicitly name the required skills (such as `debugging`, `frontend`, or `ulw-plan`) inside the subagent's `description`.
+When translating `load_skills=[...]`, explicitly name the required skills (such as `debugging`, `frontend`, or `ulw-plan`) inside the worker's `prompt`.
 
-### Category and tier mapping for Gemini Task
+### Category and tier mapping
 
-Gemini Task subagents do not take a `category` or model-tier parameter. Pass the omo category and rigor explicitly at the top of each subagent's `description`:
+Pass the omo category and rigor explicitly at the top of each worker's `prompt`:
 
 - `quick` / `unspecified-low` / `writing` / `git` -> State `RIGOR: LIGHT (focused mechanical execution)`.
 - `unspecified-high` / `visual-engineering` / `deep-low` -> State `RIGOR: STANDARD (cross-file verification and edge-case checks)`.
 - `deep-high` / `ultrabrain` -> State `RIGOR: HEAVY (deep invariant analysis, trade-off reasoning, adversarial self-check)`.
-- `gate-reviewer` / `final-review` -> Spawn a fresh subagent with role `adversarial verifier` that never implemented the task.
+- `gate-reviewer` / `final-review` -> Spawn a fresh independent session worker with role `adversarial verifier` that never implemented the task.
 
-## Gemini Task Subagent Reliability
+## Worker Reliability
 
-- **Depth-1 constraint**: Subagents in Gemini Task cannot spawn nested subagents. Before dispatching implementation workers, the parent orchestrator must gather any shared repo context (using parallel read-only explorer subagents if needed) and paste all needed paths, symbols, constraints, and worktree paths directly into each worker's `description`.
-- **Self-contained assignment**: Every `invoke_subagent` description must include `TASK`, `ROLE / RIGOR`, `WORKTREE PATH`, `DELIVERABLE`, `SCOPE`, `VERIFY`, and `STOP WHEN`, plus an instruction to use Gemination Pro for local file/shell operations.
-- **No polling**: After spawning a parallel wave, end the turn (or do independent parent-only `.omo/` bookkeeping) and wait for automatic wakeup. When woken, check all subagents with `conversations:list` (`only_return_subagents: true`). If some subagents are still active, wait without reporting partial progress.
-- **Failure recovery**: If a subagent finishes without its deliverable or reports `BLOCKED:`, record an inconclusive result in the ledger (never a pass) and respawn a narrower subagent for the missing piece.
+- **Self-contained assignment**: Every worker `prompt` must include `TASK`, `ROLE / RIGOR`, `WORKTREE PATH`, `DELIVERABLE`, `SCOPE`, `VERIFY`, and `STOP WHEN`, plus `@gemination` (via `mentions: ["gemination"]`) so the worker uses Gemination Pro for local file/shell operations.
+- **No blind polling loops**: Wait for a wave of BlackGemini workers using `blackgemini_worker_wait` or a single background waiter script via `start_process` + `wait_process` (never `sleep` in a shell loop). If fallback `invoke_subagent` was used, end the turn and let completion wakeups resume orchestration.
+- **Failure recovery**: If a worker finishes without its deliverable or reports `BLOCKED:`, record an inconclusive result in the ledger (never a pass) and respawn a narrower worker for the missing piece. Always stop/clean up timed-out or orphaned workers via `POST /api/workers/<id>/stop`.
 
 ## Usage
 
@@ -106,9 +115,9 @@ Every phase (plan wave) runs in its own task-owned worktree:
 
 ## Parallel Delivery Lanes
 
-- **Independent lanes -> parallel subagents**: Separate files, no shared contract; emit one parallel `invoke_subagent` burst in a single turn.
-- **Dependency-ordered lanes -> wave serialization**: Group independent prerequisites into Wave N, wait for automatic wakeup and verification, then dispatch Wave N+1.
-- **Overlapping lanes -> isolated worktrees + parent relay**: Give each lane its own worktree and branch; parent relays mid-flight contract discoveries via `send_message`.
+- **Independent lanes -> parallel BlackGemini main-session workers**: Separate files, no shared contract; spawn concurrently via `POST /api/workers/spawn` (BlackGemini handles multi-account routing and submit staggering).
+- **Dependency-ordered lanes -> wave serialization**: Group independent prerequisites into Wave N, wait for completion and verification, then dispatch Wave N+1.
+- **Overlapping lanes -> isolated worktrees**: Give each lane its own worktree and branch; only the parent orchestrator merges and resolves conflicts.
 - **Landing rules**: Merge each verified unit as soon as its gates pass; only the parent orchestrator merges and resolves conflicts.
 
 ## Phase 3: Execute the Next Wave
@@ -116,10 +125,10 @@ Every phase (plan wave) runs in its own task-owned worktree:
 1. Read the full selected plan under `.omo/plans/`.
 2. Collect all unchecked column-0 checkboxes (`- [ ] N. <title>` or `- [ ] F<n>. <title>`) in the current wave whose dependencies are satisfied. Ignore nested checkboxes under acceptance criteria or evidence sections.
 3. Classify each checkbox tier (`LIGHT` default; `HEAVY` for new modules/abstractions, auth/security/session, external integrations, DB schemas/migrations, concurrency/transactions, cross-domain refactors, or explicit high-rigor requests) and record it in the ledger. Ratchet up only; never downgrade.
-4. Decompose each checkbox into atomic sub-tasks sized for one subagent in one run. Splittable work splits into parallel `quick` workers; cohesive hard problems stay whole under `deep-high` or `ultrabrain`.
-5. Dispatch ALL independent sub-tasks in one parallel `invoke_subagent` burst.
+4. Decompose each checkbox into atomic sub-tasks sized for one worker in one run. Splittable work splits into parallel `quick` workers; cohesive hard problems stay whole under `deep-high` or `ultrabrain`.
+5. Dispatch ALL independent sub-tasks via BlackGemini independent main-session workers.
 
-Each subagent `description` must include:
+Each worker `prompt` must include:
 
 1. Goal, `ROLE / RIGOR`, and exact files or directories inside `<worktree_path>`.
 2. Instruction to read existing tests covering the touched behavior first and capture a bug reproduction before any fix.
@@ -141,7 +150,7 @@ Each subagent `description` must include:
 
 ## Phase 4: Independent Verification and Evidence Ledger
 
-A worker `DoneClaim` is never final. Before marking any checkbox done, spawn a fresh, independent verifier subagent (`AdversarialVerify`) that did not implement the task to check all five gates:
+A worker `DoneClaim` is never final. Before marking any checkbox done, spawn a fresh, independent verifier worker (`AdversarialVerify`) via BlackGemini main-session spawn that did not implement the task to check all five gates:
 
 1. **Plan reread**: confirm the checkbox and acceptance criteria.
 2. **Automated verification**: re-run tests, typecheck, lint, or build in the worktree.
@@ -171,8 +180,8 @@ Structured contract:
 ```
 
 - Only `confirmed` allows checkbox completion.
-- On `false-positive`, `needs-fix`, or `needs-human-review`, append feedback to `.omo/ulw-execute/ledger.jsonl`, keep the checkbox unchecked, and respawn the executor subagent with the exact failure.
-- Append one JSON line per event to `.omo/ulw-execute/ledger.jsonl` with `event`, `plan`, `task`, `session_id`, `commands`, `artifact`, `adversarial_classes`, and `cleanup`.
+- On `false-positive`, `needs-fix`, or `needs-human-review`, append feedback to `.omo/ulw-execute/ledger.jsonl`, keep the checkbox unchecked, and respawn the executor worker with the exact failure.
+- Append one JSON line per event to `.omo/ulw-execute/ledger.jsonl` with `event`, `plan`, `task`, `session_id` (include `worker_id` + `conversationId`), `commands`, `artifact`, `adversarial_classes`, and `cleanup`.
 
 ## Phase 5: Mark Progress and Continue
 
@@ -187,14 +196,14 @@ Only after `AdversarialVerify.verdict == "confirmed"`:
 
 When all top-level checkboxes in `## TODOs` and `## Final Verification Wave` are checked:
 
-1. Run the plan's final verification wave via a fresh verifier subagent.
+1. Run the plan's final verification wave via a fresh verifier worker.
 2. Land the worktree (direct merge, or PR lifecycle under `--make-pr` / `--ship`), sync `.omo/` state back to the main repo, and remove the worktree only after merge or explicit handoff.
 3. Mark the Boulder work status as `completed` in `.omo/boulder.json` and update Gemination Pro `work_context`.
 4. Output an `ORCHESTRATION COMPLETE` block listing the plan path, verification commands, artifacts, and cleanup receipts.
 
 ## Gotchas
 
-- Never edit product code or run implementation QA in the parent orchestrator turn; always delegate to a subagent.
-- Never assume a subagent can spawn its own explorer or helper subagents; pass full file paths, worktree paths, and context up front.
-- Never poll `conversations:list` in a loop or sleep while waiting for workers; end the turn and let completion wakeups resume orchestration.
+- Never edit product code or run implementation QA in the parent orchestrator turn; always delegate to a spawned BlackGemini main-session worker.
+- Never fall back to native `invoke_subagent` while BlackGemini's local API/MCP is healthy — native subagents burn per-account subagent quota.
+- Never print the `local-api.json` bearer token to stdout, logs, or chat.
 - Never mark a checkbox complete on tests alone or without an independent `AdversarialVerify` `confirmed` verdict.
