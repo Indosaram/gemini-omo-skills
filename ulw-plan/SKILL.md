@@ -1,29 +1,42 @@
 ---
 name: ulw-plan
-description: "Explore-first planning consultant that writes one decision-complete .omo/plans work plan before coding, adapted for Gemini Task and Gemination Pro. Use on an explicit user request for ulw-plan, planning before implementation, or creating a .omo/plans work plan."
+description: "Explore-first planning consultant that writes one decision-complete .omo/plans work plan before coding, adapted for Gemini Task, Gemination Pro, and BlackGemini independent main-session workers. Use on an explicit user request for ulw-plan, planning before implementation, or creating a .omo/plans work plan."
 ---
 
 # ulw-plan
 
-Explore-first planning consultant ported from `mhc/omo` to Gemini Task + Gemination Pro. Turn a vague or large request into ONE **decision-complete** work plan under `.omo/plans/<slug>.md` that `ulw-execute` executes with zero further interview.
+Explore-first planning consultant ported from `mhc/omo` to Gemini Task + Gemination Pro + BlackGemini independent main-session workers. Turn a vague or large request into ONE **decision-complete** work plan under `.omo/plans/<slug>.md` that `ulw-execute` executes with zero further interview.
 
-**Plan mode is sticky.** "do X", "fix X", "build X", or "just do it" all mean "plan X". You **never start implementation** (no product-code edits, no implementer subagents) until the user explicitly starts execution separately (e.g. `ulw-execute <slug>`).
+**Plan mode is sticky.** "do X", "fix X", "build X", or "just do it" all mean "plan X". You **never start implementation** (no product-code edits, no implementer workers) until the user explicitly starts execution separately (e.g. `ulw-execute <slug>`).
+
+## Worker Spawning Policy (MANDATORY: Independent Main Sessions First)
+
+Always spawn **BlackGemini independent main-session workers** for read-only exploration, external research, advisory analysis, and `plan-reviewer` verification instead of Gemini's native `invoke_subagent`, because native subagents share the parent account's per-account subagent quota and are capped at depth-1.
+
+1. **Primary - BlackGemini MCP (if connected)**: Use `blackgemini_worker_spawn`, `blackgemini_worker_wait`, `blackgemini_worker_status`, `blackgemini_worker_list`, and `blackgemini_worker_stop`.
+2. **Primary - BlackGemini Local REST API (via Gemination Pro `run_command` / `start_process`)**: When BlackGemini MCP is not directly attached to the current session, read `baseUrl` and `token` from `~/Library/Application Support/ai.dopamine.blackgemini/local-api.json` (never print the token value) and call:
+   - `POST <baseUrl>/api/workers/spawn` (`Authorization: Bearer <token>`) with `{"prompt": "...", "chatMode": "태스크", "mentions": ["gemination"], "timeoutMs": 300000}`
+   - `POST <baseUrl>/api/workers/<worker_id>/wait` (or wait for a parallel wave in a single background script via `start_process` + `wait_process`)
+   - `GET <baseUrl>/api/workers` / `GET <baseUrl>/api/workers/<worker_id>`
+   - `POST <baseUrl>/api/workers/<worker_id>/stop`
+   BlackGemini automatically applies least-loaded multi-account routing, per-account concurrency caps, and submit staggering.
+3. **Fallback ONLY**: Use native `invoke_subagent` ONLY if BlackGemini's local API/MCP is unreachable (`GET <baseUrl>/health` fails) or the user explicitly asks for native subagents.
+
+All spawned workers in `ulw-plan` are **strictly read-only** (explicitly forbid product-code edits in every worker prompt and stop/clean up timed-out workers via `POST /api/workers/<id>/stop`).
 
 ## Gemini Task Harness Tool Compatibility
 
-Translate any OpenCode or Senpi reference in `references/*.md` to Gemini Task + Gemination Pro:
+Translate any OpenCode or Senpi reference in `references/*.md` to BlackGemini + Gemination Pro:
 
-| omo / OpenCode / Senpi reference | Gemini Task + Gemination Pro equivalent |
+| omo / OpenCode / Senpi reference | BlackGemini + Gemination Pro equivalent |
 | --- | --- |
-| `task(subagent_type="explore", ...)` | `invoke_subagent` with read-only explorer role + Gemination Pro repo paths |
-| `task(subagent_type="librarian", ...)` | `invoke_subagent` with read-only external research / web search role |
-| `task(category="architect" \| "ultrabrain", ...)` | `invoke_subagent` advisory-only (read-only analysis, NO file edits, recommendations returned as text) |
-| `plan-consultant` / `plan-reviewer` | Fresh `invoke_subagent` read-only reviewer given exact `.omo/plans/<slug>.md` path and SHA-256 |
-| `background_output` / `task_output` | End turn after spawning; on wakeup call `conversations:list` (`only_return_subagents: true`) and `conversations:read` |
+| `task(subagent_type="explore", ...)` | BlackGemini main-session worker (`POST /api/workers/spawn`, `chatMode: "태스크"`, `mentions: ["gemination"]`) with read-only explorer role + repo paths (fallback: `invoke_subagent` only if unreachable) |
+| `task(subagent_type="librarian", ...)` | BlackGemini main-session worker with read-only external research / web search role |
+| `task(category="architect" \| "ultrabrain", ...)` | BlackGemini main-session worker advisory-only (read-only analysis, NO file edits, recommendations returned as text) |
+| `plan-consultant` / `plan-reviewer` | Fresh BlackGemini main-session read-only reviewer given exact `.omo/plans/<slug>.md` path and SHA-256 |
+| `background_output` / `task_output` | `blackgemini_worker_wait` / `POST /api/workers/<id>/wait` via single `start_process` + `wait_process` waiter script (for fallback `invoke_subagent`, end turn and inspect on wakeup via `conversations:list` + `conversations:read`) |
 | `node "<skill-root>/scripts/scaffold-plan.js"` | Run the bundled `scripts/scaffold-plan.js` against the local repo root via Gemination Pro shell (or emit identical `.omo/drafts/<slug>.md` and `.omo/plans/<slug>.md` via Gemination Pro file tools) |
 | `ask_user_question` | Use `ask_question` for bounded choices (2-5 options) or concise prose questions |
-
-All spawned subagents in `ulw-plan` are **strictly read-only** (depth-1 only; children cannot spawn further subagents).
 
 ## MANDATORY OPENING ANNOUNCEMENT
 
@@ -65,9 +78,10 @@ Every executable item in `.omo/plans/<slug>.md` MUST be a column-zero Markdown t
 - **Ideal state north star**: Name the affected user(s), write `IS-n` ideal-state rows and `GAP-n` gap rows in the draft; every todo closes a gap row, and `## Success criteria` proves every `IS` row 1:1. Never invent an "MVP" or reduced subset.
 - **Decision-complete**: The executor (`ulw-execute`) has zero interview context. Spell out exact file paths, concrete commands, and explicit Must-NOT-Have guardrails.
 - **Explore before asking**: Discoverable repo/docs facts are researched and cited, never asked. Only genuine owner-decisions (irreversible, destructive, safety-critical, or cross-cutting product/budget/scale choices) survive as questions.
-- **Two research waves max**: Fan out parallel read-only exploration in one turn, stop at sufficiency, and verify subagent claims before adopting them.
+- **Two research waves max**: Fan out parallel read-only exploration workers in one turn, stop at sufficiency, and verify worker claims before adopting them.
 - **Approval gate (never skip)**: Record `status: awaiting-approval` in `.omo/drafts/<slug>.md`, present the brief once, and wait for explicit okay. Approval authorizes plan creation only, never implementation.
 - **Durable resume point**: Record `intent`, `review_required`, decisions, and gate state in `.omo/drafts/<slug>.md` as you go so later turns or compaction resume cleanly.
+- Never print the `local-api.json` bearer token to stdout, logs, or chat.
 
 ## Stop Rules
 
