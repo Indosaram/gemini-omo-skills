@@ -15,22 +15,34 @@ The FIRST user-visible line of the turn that activates this skill MUST be:
 
 `ULW-RESEARCH MODE ENABLED!`
 
-If another active mode mandates its own first line (such as `ULTRAWORK MODE ENABLED!`), print that mode's line first and `ULW-RESEARCH MODE ENABLED!` on the next line.
+If another active mode mandates its own first line (such as `Ultrawork active`), print that mode's line first and `ULW-RESEARCH MODE ENABLED!` on the next line.
 
 While active, exhaustive coverage is the assignment: this mode supersedes default single-pass or two-wave exploration limits. The convergence rules in Phase 2 are the only stop rules.
 
-## Worker Spawning Policy (MANDATORY: Independent Main Sessions First)
+## Local References (Gemination Pro)
 
-Always spawn **BlackGemini independent main-session workers** instead of Gemini's native `invoke_subagent`, because saturation research needs high fan-out across accounts without exhausting per-account subagent quota.
+Read detailed phase doctrine on demand exclusively from `/Users/indo/code/project/gemini-omo-skills/ulw-research/references/` via Gemination Pro `read_file`:
 
-1. **Primary - BlackGemini MCP (if connected)**: Use `blackgemini_worker_spawn`, `blackgemini_worker_wait`, `blackgemini_worker_status`, `blackgemini_worker_list`, and `blackgemini_worker_stop`.
-2. **Primary - BlackGemini Local REST API (via Gemination Pro `run_command` / `start_process`)**: When BlackGemini MCP is not directly attached to the current session, read `baseUrl` and `token` from `~/Library/Application Support/ai.dopamine.blackgemini/local-api.json` (never print the token value) and call:
-   - `POST <baseUrl>/api/workers/spawn` (`Authorization: Bearer <token>`) with `{"prompt": "...", "chatMode": "태스크", "mentions": ["gemination"], "timeoutMs": 300000}`
-   - `POST <baseUrl>/api/workers/<worker_id>/wait` (or wait for an entire parallel wave in a single background script via `start_process` + `wait_process`)
-   - `GET <baseUrl>/api/workers` / `GET <baseUrl>/api/workers/<worker_id>`
-   - `POST <baseUrl>/api/workers/<worker_id>/stop`
-   BlackGemini automatically applies least-loaded multi-account routing, per-account concurrency caps, and submit staggering.
-3. **Fallback ONLY**: Use native `invoke_subagent` ONLY if BlackGemini's local API/MCP is unreachable (`GET <baseUrl>/health` fails) or the user explicitly asks for native subagents.
+- Collection & epistemic rigor: `/Users/indo/code/project/gemini-omo-skills/ulw-research/references/research-collection.md`, `/Users/indo/code/project/gemini-omo-skills/ulw-research/references/mass-collection.md`, `/Users/indo/code/project/gemini-omo-skills/ulw-research/references/epistemic.md`, `/Users/indo/code/project/gemini-omo-skills/ulw-research/references/unit-rules.md`
+- Fact ledger & fidelity: `/Users/indo/code/project/gemini-omo-skills/ulw-research/references/fact-ledger.md`, `/Users/indo/code/project/gemini-omo-skills/ulw-research/references/fact-ledger-grammar.md`, `/Users/indo/code/project/gemini-omo-skills/ulw-research/references/fidelity.md`, `/Users/indo/code/project/gemini-omo-skills/ulw-research/references/fidelity-claim-kinds.md`
+- Deliverables & report gates: `/Users/indo/code/project/gemini-omo-skills/ulw-research/references/deliverable-phase.md`, `/Users/indo/code/project/gemini-omo-skills/ulw-research/references/research-delivery.md`, `/Users/indo/code/project/gemini-omo-skills/ulw-research/references/report-gates.md`, `/Users/indo/code/project/gemini-omo-skills/ulw-research/references/report-visualization.md`, `/Users/indo/code/project/gemini-omo-skills/ulw-research/references/markdown-blocks.md`
+
+## Worker Spawning Policy (Canonical Pointer)
+
+Follow `/Users/indo/code/project/gemini-omo-skills/shared/worker-spawning-policy.md` as the single canonical worker policy (read via Gemination Pro `read_file` when spawning). Key invariants:
+
+- **Independent main sessions first**: Always spawn BlackGemini independent main-session workers (BlackGemini MCP `blackgemini_worker_*`, or local REST API via `~/Library/Application Support/ai.dopamine.blackgemini/local-api.json` with `chatMode: "태스크"`, `mentions: ["gemination"]`) so saturation research fans out across accounts without burning parent subagent quota. Fall back to native `invoke_subagent` ONLY when BlackGemini API/MCP is unreachable (`GET <baseUrl>/health` fails) or explicitly requested.
+- **Tiered `timeoutMs`**: `300000` (5 min) for read-only research, expansion, and skeptic workers; `600000`–`900000` (10–15 min) for code-backed claim verification workers compiling/running heavy builds or benchmarks.
+- **Waiting & cleanup**: Wait via `blackgemini_worker_wait` or a single `start_process` + `wait_process` waiter (never `sleep` loops), stop timed-out/orphaned workers via `blackgemini_worker_stop` / `POST /api/workers/<id>/stop`, clean up background processes with `stop_process`, and keep local API credentials out of stdout, logs, and chat.
+
+## Operational Guardrails
+
+- **Long/Polluted-Session Handoff Trigger**: If a research orchestration reaches 15+ turns, accumulates repeated tool rejections, or suffers compaction drift, flush `$SESSION_DIR` (`brief.md`, `sources-ledger.md`, `expansion-log.md`, `debate-log.md`) and Gemination Pro `work_context` with active wave state and unchecked leads, then hand off cleanly to a fresh session.
+- **Gemination Tooling Guardrails**:
+  - **No `/tmp/...` for QA screenshots or evidence**: Store all rendered report screenshots, verification outputs, and captures inside `$SESSION_DIR` (under `.omo/ulw-research/...`, never `/tmp/...`) so Gemination Pro `read_image` and `read_file` can inspect them directly.
+  - **Long-running commands (>30s)**: Mandate `start_process` + `wait_process` for any >30s wave waiter, SSH command, benchmark, or verification build/test run (never synchronous `run_command`), and always terminate with `stop_process` (confirm clean via `list_processes`).
+  - **Repo-specific Rust/build-host verification**: For Phase 3 code-backed verification against a local repo, verify actual `Cargo.toml`, `package.json`, `#[cfg(...)]` platform gates, and local build-host runtimes before executing benchmark/repro scripts.
+- **No External Anonymous File Hosts**: Never upload screenshots, logs, transcripts, or research artifacts to external anonymous file hosts (`0x0.st`, `catbox.moe`, `transfer.sh`, `file.io`, public pastebins, etc.). Keep all artifacts local under `$SESSION_DIR`.
 
 ## Local-Only Short Path
 
@@ -102,7 +114,7 @@ As wave results return:
 
 ## Phase 3 - Verify Contested Claims
 
-- **Code / behavior / performance claims**: Spawn a verification worker to run a minimal self-contained script against real runtimes, capture stdout/stderr and runtime versions, and journal `CONFIRMED` / `REFUTED` / `PARTIAL` to `verify-<slug>.md`.
+- **Code / behavior / performance claims**: Spawn a verification worker (`timeoutMs: 600000`–`900000` when compiling/benchmarking) to run a minimal self-contained script against real runtimes (verifying repo-specific Rust/build-host environment first and using `start_process` + `wait_process` + `stop_process` for >30s runs), capture stdout/stderr and runtime versions, and journal `CONFIRMED` / `REFUTED` / `PARTIAL` to `verify-<slug>.md`.
 - **High-risk non-code claims (numeric, legal, financial, dated, causal)**: Require at least 2 independent source domains, 1 active counter-search seeking refutation, primary-source backing, and explicit temporal grounding (`observed_at`, `valid_at`). Move unverified claims to an Unresolved or Refuted section.
 
 ## Phase 4 - Synthesize and Deliver
@@ -120,14 +132,15 @@ Label every number's lineage as `MEASURED` (cited source), `ASSUMED` (stated rat
 
 Before finishing:
 
-- Confirm every spawned BlackGemini worker has reached terminal status (stop any stragglers via `POST /api/workers/<id>/stop`).
-- If a document deliverable (PDF, DOCX, HTML report, slides) was requested, render it cleanly and run visual/proofread checks before handing off.
+- Confirm every spawned BlackGemini worker has reached terminal status (stop any stragglers via `POST /api/workers/<id>/stop`) and no background processes remain (`list_processes` / `stop_process`).
+- If a document deliverable (PDF, DOCX, HTML report, slides) was requested, render it cleanly and run visual/proofread checks (saving any QA screenshots under `$SESSION_DIR`, never `/tmp/...`) before handing off.
 - End with a brief closing telemetry line: total sources (and unique domains), waves run, verifications executed, and elapsed minutes.
 
 ## Gotchas
 
 - Never fall back to native `invoke_subagent` while BlackGemini's local API/MCP is healthy.
-- Never print the `local-api.json` bearer token to stdout, logs, or chat.
+- Keep local API credentials out of stdout, logs, and chat.
+- Never save QA screenshots under `/tmp/...` or upload artifacts to external anonymous file hosts (`0x0.st`, `catbox.moe`, etc.).
 - Never let workers write `$SESSION_DIR` files or recursively invoke `ulw-research`.
 - Never stop after Wave 1 just because "enough was found"; follow the convergence rules.
 - Never present derived estimates as measured facts or omit citations on deliverable claims.

@@ -13,26 +13,31 @@ Execute a work plan until every top-level checkbox is complete. This skill ports
 
 Your hands touch only plan selection, `.omo/` state (Boulder, ledger, plan checkboxes), workspace checklist (`artifacts/planner/task.md`), decomposition, worker dispatch, verdicts, git worktree setup/merging, and evidence records. About to edit a product file or run an implementation command yourself? **STOP. SPAWN AN INDEPENDENT MAIN-SESSION WORKER INSTEAD.** Orchestrate at **MAXIMUM PARALLELISM**: every independent unit runs concurrently across accounts; only named dependencies serialize.
 
-## Worker Spawning Policy (MANDATORY: Independent Main Sessions First)
+## Worker Spawning Policy (Canonical Pointer)
 
-Always spawn **BlackGemini independent main-session workers** instead of Gemini's native `invoke_subagent`, because native subagents share the parent account's per-account subagent quota and are capped at depth-1.
+Follow `/Users/indo/code/project/gemini-omo-skills/shared/worker-spawning-policy.md` as the single canonical worker policy (read via Gemination Pro `read_file` when spawning). Key invariants:
 
-1. **Primary — BlackGemini MCP (if connected)**: Use `blackgemini_worker_spawn` (defaults to `chat_mode: "태스크"`), `blackgemini_worker_wait`, `blackgemini_worker_status`, `blackgemini_worker_list`, and `blackgemini_worker_stop`.
-2. **Primary — BlackGemini Local REST API (via Gemination Pro `run_command` / `start_process`)**: When BlackGemini MCP is not directly attached to the current session, read `baseUrl` and `token` from `~/Library/Application Support/ai.dopamine.blackgemini/local-api.json` (never print the token value) and call:
-   - `POST <baseUrl>/api/workers/spawn` (`Authorization: Bearer <token>`) with `{"prompt": "...", "chatMode": "태스크", "mentions": ["gemination"], "timeoutMs": 300000}`
-   - `POST <baseUrl>/api/workers/<worker_id>/wait` (wait for a wave via `start_process` + `wait_process`)
-   - `GET <baseUrl>/api/workers` / `GET <baseUrl>/api/workers/<worker_id>`
-   - `POST <baseUrl>/api/workers/<worker_id>/stop`
-   BlackGemini automatically applies least-loaded multi-account routing, per-account concurrency caps, and submit staggering.
-3. **Fallback ONLY**: Use native `invoke_subagent` ONLY if BlackGemini's local API/MCP is unreachable (`GET <baseUrl>/health` fails) or the user explicitly asks for native subagents.
+- **Independent main sessions first**: Always spawn BlackGemini independent main-session workers (BlackGemini MCP `blackgemini_worker_*`, or local REST API via `~/Library/Application Support/ai.dopamine.blackgemini/local-api.json` with `chatMode: "태스크"`, `mentions: ["gemination"]`). Fall back to native `invoke_subagent` ONLY when BlackGemini API/MCP is unreachable (`GET <baseUrl>/health` fails) or explicitly requested.
+- **Tiered `timeoutMs`**: `300000` (5 min) for explore, read-only, or quick checks; `600000`–`900000` (10–15 min) for implementation, test, and build todos (`600000` default for impl+test; `900000` for heavy Rust/Cargo, Tauri, or full-suite builds).
+- **Waiting & cleanup**: Wait via `blackgemini_worker_wait` or a single `start_process` + `wait_process` waiter (never `sleep` loops), stop timed-out/orphaned workers via `blackgemini_worker_stop` / `POST /api/workers/<id>/stop`, clean up background processes with `stop_process`, and keep local API credentials out of stdout, logs, and chat.
+
+## Operational Guardrails
+
+- **Git `origin/main` Preflight & Dirty-Main Check**: Before creating any wave worktree, run `git fetch origin`, inspect `git status --short`, and check `git rev-list --left-right --count HEAD...origin/main`. Never touch, reset, or overwrite uncommitted user work in a dirty `main` checkout; branch task-owned worktrees from a clean verified integration base (e.g. `origin/main` or the explicitly designated base commit) and keep dirty `main` checkouts untouched.
+- **Long/Polluted-Session Handoff Trigger**: If orchestration reaches 15+ turns, hits repeated tool/edit rejections, or suffers compaction drift, flush `.omo/boulder.json`, `.omo/ulw-execute/ledger.jsonl`, `artifacts/planner/task.md`, and Gemination Pro `work_context` (with active wave, worktree paths, and next checkboxes) and hand off cleanly to a fresh orchestrator session.
+- **Gemination Tooling Guardrails**:
+  - **No `/tmp/...` for QA screenshots or evidence**: Instruct every worker to save QA screenshots, captures, and logs under `.omo/evidence/<plan>/...` inside the repo/worktree (never `/tmp/...`) so Gemination Pro `read_image` and `read_file` can inspect them directly.
+  - **Long-running commands (>30s)**: Mandate `start_process` + `wait_process` for any build, test suite, SSH command, or wave waiter expected to exceed 30s (never synchronous `run_command`), and always terminate finished/timed-out/aborted processes with `stop_process` (verify clean via `list_processes`).
+  - **Repo-specific Rust/build-host verification**: Require workers to verify the target repo's actual `Cargo.toml`, `package.json` scripts, `#[cfg(...)]` platform gates, and local build-host toolchain before running native/Rust/Tauri builds or test suites.
+- **No External Anonymous File Hosts**: Explicitly forbid uploading screenshots, logs, diffs, or evidence to external anonymous file hosts (`0x0.st`, `catbox.moe`, `transfer.sh`, `file.io`, public pastebins, etc.). All evidence stays local under `.omo/`.
 
 ## Harness Tool Compatibility
 
 | omo / OpenCode / Codex reference | BlackGemini + Gemination Pro equivalent |
 | --- | --- |
-| `task(...)` / `multi_agent_v1.spawn_agent` | **Primary**: `blackgemini_worker_spawn` / `POST /api/workers/spawn` (independent main session across accounts). **Fallback**: `invoke_subagent` only when BlackGemini API is unreachable |
+| `task(...)` / `multi_agent_v1.spawn_agent` | **Primary**: `blackgemini_worker_spawn` / `POST /api/workers/spawn` (independent main session across accounts, tiered `timeoutMs`). **Fallback**: `invoke_subagent` only when BlackGemini API is unreachable |
 | `task_send(...)` / `send_input` | Spawn a follow-up worker or `send_message` (if fallback `invoke_subagent` was used) |
-| `background_output` / `wait_agent` / `task_output` | `blackgemini_worker_wait` / `POST /api/workers/<id>/wait` (use `start_process` + `wait_process` to wait on a parallel wave without polling loops; for fallback `invoke_subagent`, end turn and wait for wakeup) |
+| `background_output` / `wait_agent` / `task_output` | `blackgemini_worker_wait` / `POST /api/workers/<id>/wait` (use `start_process` + `wait_process` + `stop_process` to wait on a parallel wave without polling loops; for fallback `invoke_subagent`, end turn and wait for wakeup) |
 | `team_*(...)` | Parallel BlackGemini main-session workers in separate git worktrees |
 | `create_goal` / `todo` | Mirror into `artifacts/planner/task.md` AND `.omo/plans/<slug>.md` column-0 checkboxes |
 | Local files, `.omo/`, `git worktree`, tests, QA | Gemination Pro local file, search, git, shell, and background process tools |
@@ -51,7 +56,7 @@ Pass the omo category and rigor explicitly at the top of each worker's `prompt`:
 ## Worker Reliability
 
 - **Self-contained assignment**: Every worker `prompt` must include `TASK`, `ROLE / RIGOR`, `WORKTREE PATH`, `DELIVERABLE`, `SCOPE`, `VERIFY`, and `STOP WHEN`, plus `@gemination` (via `mentions: ["gemination"]`) so the worker uses Gemination Pro for local file/shell operations.
-- **No blind polling loops**: Wait for a wave of BlackGemini workers using `blackgemini_worker_wait` or a single background waiter script via `start_process` + `wait_process` (never `sleep` in a shell loop). If fallback `invoke_subagent` was used, end the turn and let completion wakeups resume orchestration.
+- **No blind polling loops**: Wait for a wave of BlackGemini workers using `blackgemini_worker_wait` or a single background waiter script via `start_process` + `wait_process` (never `sleep` in a shell loop), then clean up with `stop_process`. If fallback `invoke_subagent` was used, end the turn and let completion wakeups resume orchestration.
 - **Failure recovery**: If a worker finishes without its deliverable or reports `BLOCKED:`, record an inconclusive result in the ledger (never a pass) and respawn a narrower worker for the missing piece. Always stop/clean up timed-out or orphaned workers via `POST /api/workers/<id>/stop`.
 
 ## Usage
@@ -108,14 +113,15 @@ Also record `active_work_id` and `active_plan` in Gemination Pro `work_context` 
 
 Every phase (plan wave) runs in its own task-owned worktree:
 
-1. Record the wave's goal (checkboxes + acceptance criteria) in `.omo/ulw-execute/ledger.jsonl`.
-2. Create the worktree with `git worktree add <repo>-wt/<plan>-<wave> -b <branch> <integration-base>` (or verify `--worktree` via `git worktree list --porcelain`).
-3. Store the absolute path as `worktree_path` in `.omo/boulder.json`.
-4. All worker edits, commands, tests, and evidence capture happen inside that worktree. Land the wave back onto the integration base once verified, then branch the next wave from the landed base.
+1. **Git `origin/main` preflight**: Run `git fetch origin`, check `git status --short` on the main repo, and verify `HEAD` vs `origin/main`. Never modify a dirty `main` checkout; branch from the clean verified integration base.
+2. Record the wave's goal (checkboxes + acceptance criteria) in `.omo/ulw-execute/ledger.jsonl`.
+3. Create the worktree with `git worktree add <repo>-wt/<plan>-<wave> -b <branch> <integration-base>` (or verify `--worktree` via `git worktree list --porcelain`).
+4. Store the absolute path as `worktree_path` in `.omo/boulder.json`.
+5. All worker edits, commands, tests, and evidence capture happen inside that worktree. Land the wave back onto the integration base once verified, then branch the next wave from the landed base.
 
 ## Parallel Delivery Lanes
 
-- **Independent lanes -> parallel BlackGemini main-session workers**: Separate files, no shared contract; spawn concurrently via `POST /api/workers/spawn` (BlackGemini handles multi-account routing and submit staggering).
+- **Independent lanes -> parallel BlackGemini main-session workers**: Separate files, no shared contract; spawn concurrently via `POST /api/workers/spawn` with tiered `timeoutMs` (BlackGemini handles multi-account routing and submit staggering).
 - **Dependency-ordered lanes -> wave serialization**: Group independent prerequisites into Wave N, wait for completion and verification, then dispatch Wave N+1.
 - **Overlapping lanes -> isolated worktrees**: Give each lane its own worktree and branch; only the parent orchestrator merges and resolves conflicts.
 - **Landing rules**: Merge each verified unit as soon as its gates pass; only the parent orchestrator merges and resolves conflicts.
@@ -132,9 +138,9 @@ Each worker `prompt` must include:
 
 1. Goal, `ROLE / RIGOR`, and exact files or directories inside `<worktree_path>`.
 2. Instruction to read existing tests covering the touched behavior first and capture a bug reproduction before any fix.
-3. Implementation constraints from the plan and repository rules.
-4. Automated verification commands to run (tests, typecheck, lint, build).
-5. One concrete Manual-QA channel with exact tool, command/input, and binary PASS/FAIL observable (for example: live `curl -i`, real PTY/CLI stdout, DB state diff, browser/GUI screenshot). `--dry-run` and "looks right" never count.
+3. Implementation constraints from the plan and repository rules (including repo-specific Rust/build-host checks and ban on `/tmp/...` screenshots or anonymous file hosts).
+4. Automated verification commands to run (tests, typecheck, lint, build — using `start_process` + `wait_process` + `stop_process` for >30s runs).
+5. One concrete Manual-QA channel with exact tool, command/input, and binary PASS/FAIL observable (for example: live `curl -i`, real PTY/CLI stdout, DB state diff, browser/GUI screenshot under `.omo/evidence/...`). `--dry-run` and "looks right" never count.
 6. Applicable adversarial classes from the 9 ultraqa classes:
    - new input parsing -> `malformed_input`
    - untrusted external text -> `prompt_injection`
@@ -145,7 +151,7 @@ Each worker `prompt` must include:
    - new/timing-sensitive tests -> `flaky_tests`
    - log-based success claims -> `misleading_success_output`
    - mid-operation interrupts -> `repeated_interruptions`
-7. Required artifact path and cleanup receipt (no stray processes, temp files, ports, or browser sessions).
+7. Required artifact path under `.omo/evidence/...` and cleanup receipt (no stray processes, temp files, ports, or browser sessions).
 8. Request to return a structured `DoneClaim` JSON block.
 
 ## Phase 4: Independent Verification and Evidence Ledger
@@ -154,9 +160,9 @@ A worker `DoneClaim` is never final. Before marking any checkbox done, spawn a f
 
 1. **Plan reread**: confirm the checkbox and acceptance criteria.
 2. **Automated verification**: re-run tests, typecheck, lint, or build in the worktree.
-3. **Manual-QA channel**: confirm a real captured artifact exists and matches the observable.
+3. **Manual-QA channel**: confirm a real captured artifact exists under `.omo/evidence/...` and matches the observable.
 4. **Adversarial QA**: probe every applicable ultraqa class (always including `stale_state`, `dirty_worktree`, and `misleading_success_output`) and verify non-applicable classes have a one-line reason.
-5. **Cleanup receipt**: confirm all QA processes, temp dirs, ports, and sessions were torn down.
+5. **Cleanup receipt**: confirm all QA processes (`list_processes`), temp dirs, ports, and sessions were torn down.
 
 Structured contract:
 
@@ -205,5 +211,6 @@ When all top-level checkboxes in `## TODOs` and `## Final Verification Wave` are
 
 - Never edit product code or run implementation QA in the parent orchestrator turn; always delegate to a spawned BlackGemini main-session worker.
 - Never fall back to native `invoke_subagent` while BlackGemini's local API/MCP is healthy — native subagents burn per-account subagent quota.
-- Never print the `local-api.json` bearer token to stdout, logs, or chat.
+- Keep local API credentials out of stdout, logs, and chat.
+- Never save QA screenshots under `/tmp/...` or upload artifacts to anonymous file hosts (`0x0.st`, `catbox.moe`, etc.).
 - Never mark a checkbox complete on tests alone or without an independent `AdversarialVerify` `confirmed` verdict.
