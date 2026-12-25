@@ -40,9 +40,17 @@ Follow `/Users/indo/code/project/gemini-omo-skills/shared/worker-spawning-policy
 | `create_goal` / `get_goal` / `update_goal` | Aggregate objective header in `.omo/ulw-loop/<run-id>/goals.json`, mirrored to `artifacts/planner/task.md` and Gemination Pro `work_context` |
 | `task(...)` / `workflow` fan-out | **Primary**: `blackgemini_worker_spawn` / `POST /api/workers/spawn` across accounts with tiered `timeoutMs`. **Fallback**: `invoke_subagent` only if BlackGemini API is unreachable |
 | `task_send(...)` / `task_output` | `blackgemini_worker_wait` / `POST /api/workers/<id>/wait` via `start_process` + `wait_process` + `stop_process` (for fallback `invoke_subagent`, end turn and inspect on wakeup) |
-| Stop Hook continuation | Keep the next eligible goal/wave dispatched until `WHEN TO STOP` holds |
+| Stop Hook continuation | BlackGemini host loop controller automatically feeds continuation turns while the pane's `ulwLoop` is active until `<ulw-loop-complete>` or `<ulw-loop-blocked>...</ulw-loop-blocked>` is emitted |
 
 When `ultrawork` accompanies this skill, this contract owns goal state and `.omo/ulw-loop/<run-id>/ledger.jsonl` acts as the durable notepad. Do not create a second notepad.
+
+## BlackGemini Host Loop Protocol (Deterministic Stop Signals)
+
+When running inside BlackGemini with `@ulw-loop`, the host app automatically feeds the next continuation turn whenever you finish a turn without a termination marker:
+
+- **Do NOT emit `<ulw-loop-complete>` early**: Only emit `<ulw-loop-complete>` on its own standalone line (outside any code block) once the aggregate `WHEN TO STOP` condition holds with real-surface evidence and cleanup receipts verified at the current tree hash.
+- **Explicit blocker pause**: If you hit a genuine owner-decision requirement or repeated impasse that requires user input, emit `<ulw-loop-blocked>concise reason</ulw-loop-blocked>` on its own line (outside code blocks) so BlackGemini pauses the loop and notifies the user.
+- **Mid-loop turns**: On intermediate checkpoints or phase completions where goals remain, simply report concise progress and stop the turn—BlackGemini will automatically send the next continuation turn to keep the loop running.
 
 ## Run Contract
 
